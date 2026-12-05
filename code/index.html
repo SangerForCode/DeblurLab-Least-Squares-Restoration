@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Least-Squares Deblurring</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1d2330; --muted: #5d6778;
+    --border: #dde1e8; --accent: #2f5bd3; --good: #1f8a4c; --bad: #c0392b; --chip: #eef2fb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151b; --card: #1b2029; --text: #e6e9ef; --muted: #9aa3b2;
+      --border: #2c3340; --accent: #7a9cff; --good: #4cc27f; --bad: #ff7a6b; --chip: #232a38;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1200px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  .layout { display: grid; grid-template-columns: 310px 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } }
+  label { display: block; font-weight: 600; font-size: 13px; margin: 14px 0 4px; }
+  label span { float: right; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+  label.inline { font-weight: 500; display: flex; gap: 6px; align-items: center; }
+  input[type=range], select { width: 100%; }
+  select { padding: 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--card); color: var(--text); }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg button { margin: 0; border-radius: 0; background: transparent; color: var(--text); font-weight: 500; font-size: 13px; padding: 8px 4px; }
+  .seg button.on { background: var(--accent); color: #fff; }
+  .drop { border: 2px dashed var(--border); border-radius: 8px; padding: 18px; text-align: center;
+          color: var(--muted); cursor: pointer; margin-top: 14px; }
+  .drop.over { border-color: var(--accent); color: var(--accent); }
+  .drop img { max-width: 100%; max-height: 120px; display: block; margin: 8px auto 0; }
+  button { margin-top: 18px; width: 100%; padding: 10px; border: 0; border-radius: 8px;
+           background: var(--accent); color: #fff; font-weight: 600; font-size: 15px; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: wait; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .imgs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  .imgs.three { grid-template-columns: 1fr 1fr; }
+  .imgs.three figure:last-child { grid-column: 1 / -1; }
+  @media (max-width: 560px) { .imgs, .imgs.three { grid-template-columns: 1fr; } }
+  figure { margin: 0; }
+  figure img { width: 100%; border-radius: 6px; border: 1px solid var(--border); background: #fff; }
+  figcaption { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 16px 0; }
+  .kpi .v { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .kpi .l { font-size: 13px; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 7px 10px; border-bottom: 1px solid var(--border); text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; }
+  tr.hl td { font-weight: 700; }
+  .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+  @media (max-width: 860px) { .charts { grid-template-columns: 1fr; } }
+  h2 { font-size: 15px; margin: 18px 0 8px; }
+  svg text { fill: var(--muted); font-size: 11px; }
+  .err { color: var(--bad); margin-top: 10px; }
+  .placeholder { color: var(--muted); text-align: center; padding: 60px 10px; }
+  .good { color: var(--good); } .bad { color: var(--bad); }
+  .chip { display: inline-block; background: var(--chip); border-radius: 999px; padding: 2px 10px; font-size: 13px; margin: 2px 4px 2px 0; }
+  .note { background: var(--chip); border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-top: 12px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Least-Squares Image Deblurring</h1>
+  <p class="sub">Blur model B = A<sub>r</sub> X A<sub>c</sub><sup>T</sup> + noise. Restoration by Tikhonov least squares
+    min ‖Ax − b‖² + λ‖x‖².</p>
+
+  <div class="layout">
+    <section class="card">
+      <div class="seg">
+        <button id="mReal" class="on">Unblur a blurry photo</button>
+        <button id="mSim">Simulate & score</button>
+      </div>
+      <div class="hint" id="modeHint"></div>
+
+      <div class="drop" id="drop">Click or drop any image here
+        <img id="thumb" hidden alt="">
+      </div>
+      <input type="file" id="file" accept="image/*" hidden>
+
+      <label>Blur type</label>
+      <select id="blur">
+        <option value="auto">Auto-detect</option>
+        <option value="motion_h">Horizontal motion (camera shake)</option>
+        <option value="motion_v">Vertical motion</option>
+        <option value="gaussian">Gaussian (out of focus)</option>
+      </select>
+
+      <label class="inline" id="autoSizeRow"><input type="checkbox" id="autoSize" checked> Estimate blur size automatically</label>
+      <div id="sizeRow">
+        <label id="sizeLabel">Blur size <span id="sizeV"></span></label>
+        <input type="range" id="size">
+      </div>
+
+      <div id="simOnly" hidden>
+        <label>Noise std σ <span id="noiseV"></span></label>
+        <input type="range" id="noise" min="0" max="0.05" step="0.0025" value="0.01">
+        <label>Random seed <span id="seedV"></span></label>
+        <input type="range" id="seed" min="1" max="1000" step="1" value="742">
+      </div>
+
+      <div id="realOnly">
+        <label>Smoothing strength (× GCV λ) <span id="strengthV"></span></label>
+        <input type="range" id="strength" min="-2" max="5" step="0.5" value="2">
+        <div class="hint">Lower = sharper but more streaks/noise. Higher = cleaner but softer.
+          In auto mode λ never goes below 10⁻² (limits noise amplification to 5×).</div>
+      </div>
+      <label class="inline"><input type="checkbox" id="auto" checked> Choose λ automatically</label>
+      <label>λ (log scale) <span id="lamV"></span></label>
+      <input type="range" id="lam" min="-7" max="1" step="0.25" value="-3" disabled>
+
+      <label>Working width (px) <span id="widthV"></span></label>
+      <input type="range" id="width" min="120" max="800" step="20" value="400">
+
+      <label class="inline"><input type="checkbox" id="color"> Keep colour</label>
+
+      <button id="run" disabled>Unblur</button>
+      <div class="hint">Larger widths and auto-detection are slower (a few seconds).</div>
+      <div class="err" id="err"></div>
+    </section>
+
+    <section>
+      <div class="card" id="out"><div class="placeholder">Upload an image and press <b>Unblur</b>.</div></div>
+    </section>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let imageData = null, mode = "real";
+
+// ---- controls ----
+const lamVal = () => Math.pow(10, +$("lam").value);
+const isGauss = () => $("blur").value === "gaussian" || ($("blur").value === "auto");
+function setSizeRange() {
+  const s = $("size");
+  if (isGauss()) { s.min = 0.5; s.max = 6; s.step = 0.25; if (+s.value > 6 || !s.value) s.value = 1.5; }
+  else { s.min = 3; s.max = 41; s.step = 2; if (+s.value < 3 || +s.value % 2 === 0) s.value = 15; }
+}
+function sync() {
+  const sim = mode === "simulate";
+  $("mReal").classList.toggle("on", !sim); $("mSim").classList.toggle("on", sim);
+  $("simOnly").hidden = !sim;
+  $("realOnly").hidden = sim || !$("auto").checked;
+  $("strengthV").textContent = "×" + +Math.pow(2, +$("strength").value).toFixed(2);
+  $("autoSizeRow").hidden = sim;
+  if ($("blur").value === "auto") $("autoSize").checked = true;   // auto type implies auto size
+  $("autoSize").disabled = $("blur").value === "auto";
+  $("sizeRow").hidden = !sim && $("autoSize").checked;
+  $("blur").options[0].hidden = sim;
+  if (sim && $("blur").value === "auto") $("blur").value = "motion_h";
+  $("modeHint").textContent = sim
+    ? "Upload a SHARP photo. It is blurred on purpose, restored, and scored against the original."
+    : "Upload a photo that is ALREADY blurry. No original exists, so quality is judged by eye.";
+  $("run").textContent = sim ? "Simulate" : "Unblur";
+  $("sizeLabel").firstChild.textContent = isGauss() ? "Blur σ (px) " : "Blur length L (px) ";
+  $("sizeV").textContent = $("size").value;
+  $("noiseV").textContent = (+$("noise").value).toFixed(4);
+  $("seedV").textContent = $("seed").value;
+  $("lam").disabled = $("auto").checked;
+  $("lamV").textContent = $("auto").checked ? "auto" : lamVal().toExponential(1);
+  $("widthV").textContent = $("width").value;
+}
+$("blur").addEventListener("change", () => { setSizeRange(); sync(); });
+["size", "noise", "seed", "lam", "auto", "width", "autoSize", "color", "strength"].forEach(id => $(id).addEventListener("input", sync));
+$("mReal").onclick = () => { mode = "real"; setSizeRange(); sync(); };
+$("mSim").onclick = () => { mode = "simulate"; setSizeRange(); sync(); };
+setSizeRange(); sync();
+
+// ---- upload ----
+function loadFile(f) {
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => { imageData = r.result; $("thumb").src = imageData; $("thumb").hidden = false; $("run").disabled = false; };
+  r.readAsDataURL(f);
+}
+$("drop").onclick = () => $("file").click();
+$("file").onchange = e => loadFile(e.target.files[0]);
+$("drop").ondragover = e => { e.preventDefault(); $("drop").classList.add("over"); };
+$("drop").ondragleave = () => $("drop").classList.remove("over");
+$("drop").ondrop = e => { e.preventDefault(); $("drop").classList.remove("over"); loadFile(e.dataTransfer.files[0]); };
+
+// ---- run ----
+$("run").onclick = async () => {
+  const label = $("run").textContent;
+  $("run").disabled = true; $("run").textContent = "Computing…"; $("err").textContent = "";
+  try {
+    const res = await fetch("/api/deblur", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode, image: imageData, width: +$("width").value, color: $("color").checked,
+        blur: $("blur").value, size: +$("size").value, auto_size: $("autoSize").checked,
+        noise_std: +$("noise").value, seed: +$("seed").value, strength: Math.pow(2, +$("strength").value),
+        lam: $("auto").checked ? null : lamVal(),
+      }),
+    });
+    const d = await res.json();
+    if (d.error) throw new Error(d.error);
+    d.mode === "real" ? renderReal(d) : renderSim(d);
+  } catch (e) { $("err").textContent = "Error: " + e.message; }
+  $("run").disabled = false; $("run").textContent = label;
+};
+
+// ---- formatting ----
+const fx = (x, k = 3) => x === null || x === undefined ? "—" : x.toFixed(k);
+const ex = x => x === null || x === undefined ? "—" : x.toExponential(1);
+const sign = x => x === null ? "—" : (x >= 0 ? "+" : "") + x.toFixed(1);
+const cls = v => v === null ? "" : v >= 0 ? "good" : "bad";
+const blurText = b => `${b.label}, ${b.kind === "gaussian" ? "σ" : "L"} = ${b.size}`;
+const log10 = v => v > 0 ? Math.log10(v) : null;
+
+// ---- real-photo results ----
+function renderReal(d) {
+  const sh = d.sharpness, e = d.evidence;
+  const trials = `
+    <h2>Blur detection evidence</h2>
+    <table>
+      <tr><th>Test</th><th>Estimate</th><th>Signal strength</th></tr>
+      <tr><td>Horizontal motion (cepstrum dip)</td><td>L = ${e.h_len}</td><td>${fx(e.h_strength, 1)}</td></tr>
+      <tr><td>Vertical motion (cepstrum dip)</td><td>L = ${e.v_len}</td><td>${fx(e.v_strength, 1)}</td></tr>
+      <tr><td>Gaussian (re-blur edge ratio)</td><td>σ = ${fx(e.sigma, 2)}</td><td>—</td></tr>
+    </table>
+    <div class="hint">Motion blur is chosen when one direction's signal is ≥ 12 and at least 2.5× the other direction's;
+      otherwise the blur is treated as Gaussian. σ below about 0.7 means the photo is already nearly sharp.</div>`;
+  $("out").innerHTML = `
+    <div class="imgs three">
+      <figure><img src="${d.images.input}" alt="input"><figcaption>(a) Input (blurry), ${d.size[0]}×${d.size[1]}</figcaption></figure>
+      <figure><img src="${d.images.naive}" alt="naive"><figcaption>(b) Naive least squares (λ = 0)</figcaption></figure>
+      <figure><img src="${d.images.restored}" alt="restored"><figcaption>(c) Restored: Tikhonov least squares, λ = ${ex(d.used_lam)}</figcaption></figure>
+    </div>
+    <div class="kpis">
+      <div class="card kpi"><div class="v" style="font-size:17px">${blurText(d.blur)}</div><div class="l">${d.blur.estimated ? "Estimated blur" : "Assumed blur"}</div></div>
+      <div class="card kpi"><div class="v ${cls(sh.gain_pct)}">${sign(sh.gain_pct)}%</div><div class="l">Change in edge strength (input → restored)</div></div>
+      <div class="card kpi"><div class="v">${ex(d.used_lam)}</div><div class="l">λ used (GCV alone: ${ex(d.gcv_lam)})</div></div>
+      <div class="card kpi"><div class="v">${d.cond === null ? "∞" : d.cond.toExponential(2)}</div><div class="l">Condition number of A</div></div>
+    </div>
+    <div class="note">There is no sharp original for a real photo, so error and PSNR can't be computed.
+      Edge strength rises when the image gets sharper, but noise raises it too, so judge (c) by eye.
+      If the result looks wrong, try another blur type or turn off auto size and adjust the size slider.</div>
+    ${trials}
+    <div class="charts">
+      <div><h2>GCV score vs λ</h2>${lineChart(d.gcv_curve.map(p => [Math.log10(p[0]), log10(p[1])]), "log₁₀ λ", "log₁₀ GCV", [[Math.log10(d.used_lam), "var(--good)"]])}</div>
+      <div><h2>Singular values of A</h2>${lineChart(d.singular_values.map(p => [p[0], log10(p[1])]), "index", "log₁₀ σᵢ")}</div>
+    </div>`;
+}
+
+
+// ---- simulation results ----
+function renderSim(d) {
+  const s = d.stats, im = d.improvement;
+  const row = (name, k, hl) => `<tr class="${hl ? "hl" : ""}"><td>${name}</td>
+      <td>${fx(s[k].rel_error)}</td><td>${s[k].psnr === null ? "∞" : fx(s[k].psnr, 2)}</td><td>${fx(s[k].edge_sim, 1)}%</td></tr>`;
+  const gap = s.gcv.psnr !== null && s.restored.psnr !== null ? s.restored.psnr - s.gcv.psnr : null;
+  $("out").innerHTML = `
+    <div class="imgs">
+      <figure><img src="${d.images.original}" alt="original"><figcaption>(a) Original (ground truth), ${d.size[0]}×${d.size[1]}</figcaption></figure>
+      <figure><img src="${d.images.blurred}" alt="blurred"><figcaption>(b) Blurred + noise (${blurText(d.blur)})</figcaption></figure>
+      <figure><img src="${d.images.naive}" alt="naive"><figcaption>(c) Naive least squares (λ = 0)</figcaption></figure>
+      <figure><img src="${d.images.restored}" alt="restored"><figcaption>(d) Tikhonov least squares, λ = ${ex(d.used_lam)}</figcaption></figure>
+    </div>
+    <div class="kpis">
+      <div class="card kpi"><div class="v ${cls(im.psnr_gain_db)}">${sign(im.psnr_gain_db)} dB</div><div class="l">PSNR gain (restored vs blurred)</div></div>
+      <div class="card kpi"><div class="v ${cls(im.error_reduction_pct)}">${sign(im.error_reduction_pct)}%</div><div class="l">Reduction in relative error</div></div>
+      <div class="card kpi"><div class="v ${cls(im.edge_sim_gain)}">${sign(im.edge_sim_gain)} pts</div><div class="l">Edge similarity gain</div></div>
+      <div class="card kpi"><div class="v">${d.cond === null ? "∞" : d.cond.toExponential(2)}</div><div class="l">Condition number of A</div></div>
+    </div>
+    <h2>Statistics</h2>
+    <table>
+      <tr><th>Image</th><th>Relative error ↓</th><th>PSNR (dB) ↑</th><th>Edge similarity ↑</th></tr>
+      ${row("Original", "original")}${row("Blurred + noise", "blurred")}${row("Naive least squares", "naive")}
+      ${row(`Tikhonov, λ = ${ex(d.used_lam)}${d.used_lam === d.best_lam ? " (optimal)" : ""}`, "restored", true)}
+      ${row(`Tikhonov, GCV λ = ${ex(d.gcv_lam)} (no original needed)`, "gcv")}
+    </table>
+    <div class="note"><b>Check:</b> the optimal λ is ${ex(d.best_lam)}. GCV, which never sees the original,
+      picked λ = ${ex(d.gcv_lam)}${gap === null ? "" : `, only ${fx(gap, 2)} dB below the optimum`}.
+      This is the λ rule used in “Unblur a blurry photo” mode.</div>
+    <div class="charts">
+      <div><h2>Error vs λ</h2>${lineChart(d.error_curve.map(p => [Math.log10(p[0]), log10(p[1])]), "log₁₀ λ", "log₁₀ rel. error",
+        [[Math.log10(d.best_lam), "var(--good)"], [Math.log10(d.gcv_lam), "var(--bad)"]])}
+        <div class="hint"><span class="good">green</span> = optimal λ, <span class="bad">red</span> = GCV λ</div></div>
+      <div><h2>Singular values of A</h2>${lineChart(d.singular_values.map(p => [p[0], log10(p[1])]), "index", "log₁₀ σᵢ")}</div>
+    </div>`;
+}
+
+// ---- charts (plain SVG) ----
+function frame(allPts, W, H, p) {
+  const xs = allPts.map(q => q[0]), ys = allPts.map(q => q[1]).filter(v => v !== null && isFinite(v));
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const X = x => p.l + (x - x0) / (x1 - x0 || 1) * (W - p.l - p.r);
+  const Y = y => H - p.b - (y - y0) / (y1 - y0 || 1) * (H - p.t - p.b);
+  const grid = [y0, (y0 + y1) / 2, y1].map(v =>
+    `<text x="${p.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v.toFixed(1)}</text>
+     <line x1="${p.l}" x2="${W - p.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--border)"/>`).join("") +
+    [x0, (x0 + x1) / 2, x1].map(v =>
+    `<text x="${X(v)}" y="${H - p.b + 14}" text-anchor="middle">${Number.isInteger(v) ? v : v.toFixed(1)}</text>`).join("");
+  return { X, Y, grid };
+}
+const pathOf = (pts, X, Y) => pts.filter(q => q[1] !== null && isFinite(q[1]))
+  .map((q, i) => (i ? "L" : "M") + X(q[0]).toFixed(1) + "," + Y(q[1]).toFixed(1)).join("");
+const axes = (W, H, p, xl, yl) =>
+  `<text x="${(p.l + W - p.r) / 2}" y="${H - 4}" text-anchor="middle">${xl}</text>
+   <text x="12" y="${(H - p.b) / 2}" transform="rotate(-90 12 ${(H - p.b) / 2})" text-anchor="middle">${yl}</text>`;
+
+function lineChart(pts, xl, yl, marks = []) {
+  const W = 380, H = 220, p = { l: 44, r: 10, t: 10, b: 32 };
+  const { X, Y, grid } = frame(pts, W, H, p);
+  const m = marks.map(([x, c]) => `<line x1="${X(x)}" x2="${X(x)}" y1="${p.t}" y2="${H - p.b}" stroke="${c}" stroke-dasharray="4 3"/>`).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${yl} vs ${xl}">${grid}${m}
+    <path d="${pathOf(pts, X, Y)}" fill="none" stroke="var(--accent)" stroke-width="2"/>${axes(W, H, p, xl, yl)}</svg>`;
+}
+
+</script>
+</body>
+</html>

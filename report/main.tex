@@ -1,0 +1,961 @@
+\documentclass[12pt,a4paper]{report}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{setspace}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{hyperref}
+
+\hypersetup{
+  pdftitle={Least Squares in Image Deblurring and Restoration},
+  pdfauthor={Ayush Sanger}
+}
+
+\onehalfspacing
+\graphicspath{{figures/}}
+
+\newtheorem{theorem}{Theorem}[chapter]
+\newtheorem{definition}{Definition}[chapter]
+\newtheorem{example}{Example}[chapter]
+
+\lstset{
+  language=Python,
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{blue!70!black}\bfseries,
+  commentstyle=\color{green!40!black},
+  stringstyle=\color{red!60!black},
+  numbers=left, numberstyle=\tiny\color{gray},
+  frame=single, breaklines=true, columns=fullflexible,
+  showstringspaces=false
+}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\norm}[1]{\left\lVert #1 \right\rVert}
+
+\begin{document}
+\pagenumbering{alph}   % unique internal labels for the unnumbered front pages
+
+% ======================================================================
+% COVER PAGE
+% ======================================================================
+\begin{titlepage}
+\centering
+\vspace*{1cm}
+{\large \textbf{A PROJECT REPORT}}\\[0.5cm]
+{\large \textbf{ON}}\\[0.5cm]
+{\Large \textbf{Least Squares in Image Deblurring and Restoration}}\\[2cm]
+
+{\large BY}\\[1.5cm]
+
+\begin{tabular}{lll}
+Name of the student \hspace{1cm} & ID No. \hspace{1cm} & Discipline \\[0.2cm]
+AYUSH SANGER & [withheld] & Mathematics and Computing \\
+\end{tabular}\\[2.5cm]
+
+\textbf{Prepared in partial fulfillment of the}\\
+\textbf{Course: Linear Algebra and Its Applications}\\
+\textbf{MAC F211}\\[1cm]
+
+AT\\[1cm]
+
+\textbf{BITS Goa}\\[0.2cm]
+\textbf{K K Birla Goa Campus}\\[0.6cm]
+
+\includegraphics[width=3cm]{bits_logo.png}\\[0.8cm]
+
+\textbf{BIRLA INSTITUTE OF TECHNOLOGY \& SCIENCE, PILANI}\\[0.6cm]
+\textbf{2026-27}
+\end{titlepage}
+\setcounter{page}{2}   % titlepage resets the counter
+
+% ======================================================================
+% INFORMATION PAGE
+% ======================================================================
+\thispagestyle{empty}
+\noindent\textbf{BIRLA INSTITUTE OF TECHNOLOGY \& SCIENCE, PILANI}
+
+\vspace{1cm}
+\begin{description}\setlength{\itemsep}{0.5cm}
+\item[Date of submission:] October 25, 2026
+\item[Title of the project:] Least Squares in Image Deblurring and Restoration
+\item[ID No. and Name:] [withheld], Ayush Sanger
+\item[Discipline of the student:] Mathematics and Computing
+\item[Course Instructor:] Dr. Vaibhav Mehandiratta
+\item[Keywords:] Least squares, normal equations, QR factorization, singular value decomposition,
+  ill-conditioning, Tikhonov regularization, image deblurring, motion blur.
+\item[Project area(s):] Numerical linear algebra, inverse problems, digital image processing.
+\item[Acknowledgments:] I am sincerely grateful to Dr.\ Vaibhav Mehandiratta for teaching Linear
+  Algebra and Its Applications (MAC F211). He is an incredible teacher: his explanations are clear
+  and easy to follow, he always teaches with great respect for his students, and his handwritten
+  notes were central to my understanding of the topics used in this project. I also thank him for
+  the opportunity to explore image restoration through this work, and I acknowledge the developers
+  of NumPy, Matplotlib and Pillow, which I used for the computations, plots and image processing.
+\end{description}
+
+\vfill
+\noindent
+\begin{tabular}{p{0.45\textwidth}p{0.45\textwidth}}
+\textbf{Signature of the student} & \textbf{Signature of the faculty member}\\[1.5cm]
+\textbf{Date} & \textbf{Date}\\
+\end{tabular}
+\clearpage
+
+% ======================================================================
+% ABSTRACT
+% ======================================================================
+\pagenumbering{arabic}
+\setcounter{page}{3}
+\chapter*{Abstract}
+\addcontentsline{toc}{chapter}{Abstract}
+
+Photographs can become blurred because of camera shake or movement of the subject during
+exposure. The image loses some of its original detail, and recovering that detail becomes a
+mathematical problem.
+
+In this project, I studied how linear algebra can be used for image deblurring, particularly
+through the method of least squares. I first represented the blurring process using a matrix and
+then attempted to recover the original image by solving the corresponding linear system. However,
+ordinary least squares can amplify small amounts of noise, especially when the blur matrix is
+ill-conditioned. To address this, I used Tikhonov regularization and solved the resulting
+least-squares problem using QR factorization.
+
+I tested the method on four images: a text chart, the BITS Pilani logo and two portrait
+photographs (the photographs themselves are omitted from this public copy of the report).
+I compared the reconstructed images for different regularization parameters and
+measured their quality using relative error and peak signal-to-noise ratio (PSNR). The project
+demonstrates the importance of matrix conditioning and how regularization helps control noise
+amplification in image restoration.
+
+\tableofcontents
+
+% ======================================================================
+% CHAPTER 1
+% ======================================================================
+\chapter{Mathematical Methods: Least Squares}
+
+\section{Literature Review}
+
+I begin with the background of least squares. Legendre published the method in 1805 while
+studying comet orbits. Gauss gave a probabilistic justification in 1809: normally distributed
+measurement errors lead to a least-squares estimate. This provides the background for its use
+with \emph{overdetermined} or \emph{inconsistent} systems of the form $Ax = b$.
+
+For the geometric interpretation and normal equations, I followed the treatment in Strang and in
+Lay, Lay and McDonald, the texts used in MAC F211. I used their view of least squares as an
+orthogonal projection onto the column space of $A$. For the numerical methods, I drew on Golub
+and Van Loan, Trefethen and Bau, and Bj\"orck. Their discussions of QR factorization and singular
+value decomposition (SVD) explain why explicitly forming $A^{T}A$ can reduce accuracy.
+
+I also considered the difficulty caused by \emph{ill-conditioning}: small errors in $b$ can lead to
+large changes in the solution. Tikhonov's approach \cite{tikhonov} adds a penalty
+$\lambda\norm{x}^2$ to control this sensitivity. This regularization, also called ridge regression,
+is central to Hansen's treatment of discrete ill-posed problems. I used Hansen, Nagy and
+O'Leary \cite{hansen} as my main reference for applying these ideas to image deblurring in Chapter~2.
+
+\section{Mathematical Method Used in My Project}
+
+\subsection{The least-squares problem}
+
+\begin{definition}
+For $A \in \R^{m\times n}$, $m \ge n$, and $b \in \R^{m}$, a vector $\hat{x} \in \R^n$ is a
+\emph{least-squares solution} of $Ax = b$ when
+\[
+  \norm{b - A\hat{x}} \le \norm{b - Ax} \quad \text{for all } x \in \R^n,
+\]
+where $\norm{\cdot}$ denotes the Euclidean norm, and $r = b - A\hat{x}$ is the
+\emph{residual} vector.
+\end{definition}
+
+When $b$ lies outside $\operatorname{Col}(A)$, I cannot solve $Ax=b$ exactly. Instead, I choose
+$\hat{x}$ so that $A\hat{x}$ is the closest point to $b$ within that column space.
+
+\subsection{The normal equations}
+
+\begin{theorem}[Normal equations]
+A vector $\hat{x}$ solves the least-squares problem for $Ax = b$ exactly when
+\[
+  A^{T}A\,\hat{x} = A^{T}b .
+\]
+\end{theorem}
+
+\begin{proof}
+\emph{Geometric argument.} I apply the best-approximation theorem. The closest point
+$A\hat{x}$ in $\operatorname{Col}(A)$ has a residual perpendicular to the whole column space.
+Thus, for every column $a_j$, I require $a_j^{T}(b - A\hat{x}) = 0$.
+Combining these conditions gives $A^{T}(b - A\hat{x}) = 0$, or
+$A^{T}A\hat{x} = A^{T}b$.
+
+\emph{Calculus argument.} I expand the objective as
+$f(x) = \norm{Ax-b}^2 = x^{T}A^{T}Ax - 2x^{T}A^{T}b + b^{T}b$.
+Differentiating gives $\nabla f(x) = 2A^{T}Ax - 2A^{T}b$. The positive semidefiniteness of
+$A^{T}A$ makes $f$ convex, so I obtain its minimizers by setting this gradient to zero.
+\end{proof}
+
+\begin{theorem}[Uniqueness]
+Linear independence of the columns of $A$ is necessary and sufficient for a unique least-squares
+solution. Under this condition, $A^{T}A$ is invertible and
+\[
+  \hat{x} = (A^{T}A)^{-1}A^{T}b .
+\]
+\end{theorem}
+
+\begin{proof}
+I first note that $A^{T}Ax = 0$ implies $x^{T}A^{T}Ax = \norm{Ax}^2 = 0$, and hence $Ax = 0$.
+The reverse implication also holds, so $\operatorname{Null}(A^{T}A) = \operatorname{Null}(A)$.
+Therefore, $A^{T}A$ is invertible precisely when $\operatorname{Null}(A) = \{0\}$, which is the
+condition for independent columns.
+\end{proof}
+
+I can therefore write the orthogonal projection of $b$ onto $\operatorname{Col}(A)$ as
+$p = A\hat{x} = A(A^{T}A)^{-1}A^{T}b$. The associated projection matrix is
+$P = A(A^{T}A)^{-1}A^{T}$.
+
+\subsection{Solving least squares with the QR factorization}
+
+For a matrix with independent columns, I use Gram--Schmidt to write $A = QR$.
+Here $Q \in \R^{m\times n}$ has orthonormal columns, so $Q^{T}Q = I$, and
+$R \in \R^{n\times n}$ is upper triangular with positive diagonal entries.
+Substituting this factorization into the normal equations gives
+\[
+  R^{T}Q^{T}QR\,\hat{x} = R^{T}Q^{T}b
+  \;\Longrightarrow\; R^{T}R\,\hat{x} = R^{T}Q^{T}b
+  \;\Longrightarrow\; R\,\hat{x} = Q^{T}b ,
+\]
+because $R^{T}$ is invertible. I then solve the triangular system by back substitution.
+
+\emph{Why I used QR.} Since $\kappa(A^{T}A) = \kappa(A)^2$, forming the normal-equation matrix
+squares the condition number. I avoided this additional sensitivity by working directly with
+$A$ through QR factorization. Its orthogonal transformations do not amplify errors.
+
+\subsection{The SVD and ill-conditioning}
+
+To study sensitivity, I use the singular value decomposition $A = U\Sigma V^{T}$.
+The matrices $U$ and $V$ are orthogonal, and $\Sigma$ has diagonal entries
+$\sigma_1 \ge \dots \ge \sigma_n \ge 0$. Writing $u_i$ and $v_i$ for the columns of $U$ and $V$,
+I express the full-rank least-squares solution as
+\begin{equation}
+  \hat{x} = \sum_{i=1}^{n} \frac{u_i^{T}b}{\sigma_i}\, v_i .
+  \label{eq:svd-ls}
+\end{equation}
+
+\begin{definition}
+The ratio $\kappa(A) = \sigma_1/\sigma_n$ is the \emph{condition number} in the 2-norm.
+A large value indicates an \emph{ill-conditioned} matrix.
+\end{definition}
+
+I now separate noisy data into $b = b_{\text{exact}} + e$. Substitution into \eqref{eq:svd-ls} gives
+\[
+  \hat{x} = \underbrace{\sum_i \frac{u_i^{T}b_{\text{exact}}}{\sigma_i} v_i}_{\text{true solution}}
+          + \underbrace{\sum_i \frac{u_i^{T}e}{\sigma_i} v_i}_{\text{noise term}} .
+\]
+In this expression, each noise contribution along $v_i$ contains the factor $1/\sigma_i$.
+I can therefore expect even small noise to dominate the solution when a singular value is close
+to zero. The relative solution error can be as large as $\kappa(A)$ times the relative data error.
+I observed this effect in the deblurring experiments in Section~\ref{sec:results}.
+
+\subsection{Tikhonov-regularized least squares}
+
+To reduce noise amplification, I introduce a parameter $\lambda > 0$ and solve
+\begin{equation}
+  x_\lambda = \arg\min_{x} \; \norm{Ax - b}^2 + \lambda \norm{x}^2 .
+  \label{eq:tikhonov}
+\end{equation}
+With the first term, I measure how well the solution fits the data. With the second, I penalize
+solutions with a large norm.
+
+\begin{theorem}
+For any $\lambda > 0$, the unique minimizer of \eqref{eq:tikhonov} satisfies
+\[
+  (A^{T}A + \lambda I)\,x_\lambda = A^{T}b .
+\]
+\end{theorem}
+
+\begin{proof}
+I differentiate $g(x) = \norm{Ax-b}^2 + \lambda\norm{x}^2$ to obtain
+$2(A^{T}A + \lambda I)x - 2A^{T}b$. For every nonzero $x$,
+$x^{T}(A^{T}A + \lambda I)x = \norm{Ax}^2 + \lambda\norm{x}^2 > 0$.
+Thus, $A^{T}A + \lambda I$ is symmetric positive definite and invertible. Since $g$ is strictly
+convex, setting its gradient to zero gives exactly one minimizer.
+\end{proof}
+
+This result lets me obtain a unique regularized solution even when the columns of $A$ are dependent.
+
+\paragraph{Writing Tikhonov as ordinary least squares.} I use the identity
+$\norm{Ax-b}^2 + \lambda\norm{x}^2 = \norm{Ax-b}^2 + \norm{\sqrt{\lambda}x - 0}^2$
+to rewrite the problem as
+\begin{equation}
+  x_\lambda = \arg\min_x \left\lVert
+  \begin{bmatrix} A \\ \sqrt{\lambda}\, I \end{bmatrix} x -
+  \begin{bmatrix} b \\ 0 \end{bmatrix}
+  \right\rVert^2 .
+  \label{eq:stacked}
+\end{equation}
+I form the stacked matrix
+$M = \begin{bmatrix} A \\ \sqrt{\lambda} I\end{bmatrix} \in \R^{(m+n)\times n}$,
+whose columns are always independent. Its normal equations
+$M^{T}M x = M^{T}\begin{bmatrix} b\\0\end{bmatrix}$ are exactly
+$(A^{T}A + \lambda I)x = A^{T}b$. I therefore apply the QR method from Section~1.2.3:
+first $M = QR$, then $Rx_\lambda = Q^{T}\begin{bmatrix} b\\0\end{bmatrix}$.
+I used this procedure in my implementation.
+
+\paragraph{Effect on the singular values.} Using the SVD, I obtain
+\[
+  x_\lambda = \sum_{i=1}^{n} \frac{\sigma_i^2}{\sigma_i^2 + \lambda}\,\frac{u_i^{T}b}{\sigma_i}\, v_i
+            = \sum_{i=1}^{n} \frac{\sigma_i}{\sigma_i^2 + \lambda}\,(u_i^{T}b)\, v_i .
+\]
+I interpret $f_i = \sigma_i^2/(\sigma_i^2+\lambda)$ as filter factors. When
+$\sigma_i^2 \gg \lambda$, the factor is near $1$ and retains the component. When
+$\sigma_i^2 \ll \lambda$, it is near $0$ and suppresses that component.
+Applying the AM--GM inequality $\sigma_i^2 + \lambda \ge 2\sigma_i\sqrt{\lambda}$, I get
+\[
+  \frac{\sigma_i}{\sigma_i^2 + \lambda} \le \frac{1}{2\sqrt{\lambda}},
+\]
+so noise amplification is bounded by $1/(2\sqrt{\lambda})$, rather than $1/\sigma_n$.
+In choosing $\lambda$, I must balance retained detail against noise suppression:
+a small value keeps more of both, whereas a large value can remove useful detail along with noise.
+
+\subsection{Algorithm}
+
+I used the following steps to compute the regularized solution.
+
+\noindent\textbf{Input:} $A\in\R^{m\times n}$, $b\in\R^m$, $\lambda > 0$.
+\begin{enumerate}
+\item Form the stacked matrix $M = \begin{bmatrix} A \\ \sqrt{\lambda} I \end{bmatrix}$ and vector
+  $d = \begin{bmatrix} b \\ 0 \end{bmatrix}$.
+\item Compute the reduced QR factorization $M = QR$.
+\item Compute $c = Q^{T}d$.
+\item Solve the upper triangular system $Rx_\lambda = c$ by back substitution.
+\end{enumerate}
+\noindent\textbf{Output:} $x_\lambda$. (With $\lambda = 0$ and $A$ of full column rank this is
+ordinary least squares.)
+
+\paragraph{Why I chose this method.} Least squares gives me a best fit in the Euclidean norm
+for noisy observations of a linear model. I can interpret the fit geometrically and compute it
+using orthogonal factorizations. Because blurring matrices are ill-conditioned, I added
+regularization to make the recovery less sensitive to noise.
+
+\section{Examples of the Mathematical Method}
+
+\begin{example}[Best-fit line using the normal equations]
+I fitted a least-squares line $y = c_0 + c_1 x$ to the points $(0,1), (1,3), (2,4), (3,4)$.
+
+\smallskip\noindent
+From the four equations $c_0 + c_1 x_k = y_k$, I formed
+\[
+  A = \begin{bmatrix} 1 & 0\\ 1 & 1\\ 1 & 2\\ 1 & 3 \end{bmatrix},\quad
+  b = \begin{bmatrix} 1\\3\\4\\4 \end{bmatrix},\quad
+  A^{T}A = \begin{bmatrix} 4 & 6\\ 6 & 14 \end{bmatrix},\quad
+  A^{T}b = \begin{bmatrix} 12\\ 23 \end{bmatrix}.
+\]
+I calculated $\det(A^{T}A) = 56 - 36 = 20$ and obtained
+\[
+  \begin{bmatrix} c_0\\ c_1 \end{bmatrix}
+  = \frac{1}{20}\begin{bmatrix} 14 & -6\\ -6 & 4 \end{bmatrix}\begin{bmatrix} 12\\ 23 \end{bmatrix}
+  = \frac{1}{20}\begin{bmatrix} 30\\ 20 \end{bmatrix}
+  = \begin{bmatrix} 1.5\\ 1 \end{bmatrix}.
+\]
+My best-fit line is therefore $y = 1.5 + x$. I obtained the fitted values
+$A\hat{x} = (1.5, 2.5, 3.5, 4.5)^{T}$ and residual
+$r = b - A\hat{x} = (-0.5,\, 0.5,\, 0.5,\, -0.5)^{T}$, with $\norm{r}^2 = 1$.
+
+\emph{Check:} I verified that
+$A^{T}r = \big(-0.5+0.5+0.5-0.5,\; 0+0.5+1-1.5\big)^{T} = (0,0)^{T}$.
+The residual is therefore orthogonal to both columns of $A$, as required.
+\end{example}
+
+\begin{example}[Least squares using the QR factorization]
+I next solved the least-squares problem with
+\[
+  A = \begin{bmatrix} 1 & 1\\ 1 & 0\\ 0 & 1 \end{bmatrix},\qquad
+  b = \begin{bmatrix} 1\\ 2\\ 3 \end{bmatrix}.
+\]
+\emph{Gram--Schmidt.} Starting with $a_1 = (1,1,0)^{T}$ and $a_2 = (1,0,1)^{T}$, I calculated
+\[
+  q_1 = \frac{a_1}{\norm{a_1}} = \frac{1}{\sqrt{2}}(1,1,0)^{T}, \qquad
+  q_1^{T}a_2 = \frac{1}{\sqrt 2},
+\]
+\[
+  w = a_2 - (q_1^{T}a_2)\,q_1 = (1,0,1)^{T} - \tfrac{1}{2}(1,1,0)^{T} = \left(\tfrac12, -\tfrac12, 1\right)^{T},
+  \quad \norm{w} = \sqrt{\tfrac{3}{2}} = \tfrac{\sqrt6}{2},
+\]
+\[
+  q_2 = \frac{w}{\norm{w}} = \frac{1}{\sqrt6}(1,-1,2)^{T}, \qquad
+  R = \begin{bmatrix} \sqrt2 & 1/\sqrt2\\ 0 & \sqrt6/2 \end{bmatrix}.
+\]
+\emph{Solving $R\hat{x} = Q^{T}b$.} I obtained
+$Q^{T}b = \left(\frac{1+2}{\sqrt2},\; \frac{1-2+6}{\sqrt6}\right)^{T} = \left(\frac{3}{\sqrt2},\; \frac{5}{\sqrt6}\right)^{T}$.
+Using back substitution, I obtained
+\[
+  \frac{\sqrt6}{2}\hat{x}_2 = \frac{5}{\sqrt6} \Rightarrow \hat{x}_2 = \frac{5}{3}, \qquad
+  \sqrt2\,\hat{x}_1 + \frac{1}{\sqrt2}\cdot\frac{5}{3} = \frac{3}{\sqrt2} \Rightarrow \hat{x}_1 = \frac{2}{3}.
+\]
+\emph{Checking the normal equations:} I calculated
+$A^{T}A = \begin{bmatrix} 2&1\\1&2\end{bmatrix}$ and $A^{T}b = (3,4)^{T}$.
+The solution satisfies both equations:
+$2\cdot\frac23 + \frac53 = 3$ and $\frac23 + 2\cdot\frac53 = 4$.
+I also obtained $r = b - A\hat{x} = \left(-\frac43, \frac43, \frac43\right)^{T}$, for which $A^{T}r = 0$.
+\end{example}
+
+\begin{example}[Ill-conditioning and the effect of regularization]
+\label{ex:illcond}
+I used $A = \begin{bmatrix} 1 & 1\\ 1 & 1.001 \end{bmatrix}$.
+Since $A$ is symmetric positive definite, its singular values equal its eigenvalues.
+I obtained approximately $2.0005$ and $0.0005$, giving $\kappa(A) \approx 4002$.
+
+\emph{Exact solutions.} With $b_1 = (2,\, 2.001)^{T}$, I solved $Ax = b_1$ and obtained $x = (1, 1)^{T}$.
+I then changed the last entry to form $b_2 = (2,\, 2.002)^{T}$. Subtracting the two equations gives
+$0.001\,x_2 = 0.002$, so the new solution is $x = (0, 2)^{T}$.
+Thus, my change of just $0.001$ in $b$ (about $0.035\%$) changed the solution by $100\%$.
+
+\emph{Tikhonov with $\lambda = 0.01$.} I formed
+$A^{T}A + \lambda I = \begin{bmatrix} 2.01 & 2.001\\ 2.001 & 2.012001\end{bmatrix}$ with
+determinant $0.04012101$. I also calculated
+$A^{T}b_1 = (4.001,\, 4.003001)^{T}$ and $A^{T}b_2 = (4.002,\, 4.004002)^{T}$.
+Applying Cramer's rule, I obtained
+\begin{gather*}
+  x_\lambda(b_1) = \frac{1}{0.04012101}\begin{bmatrix} 0.040011\\ 0.04003101 \end{bmatrix}
+  \approx \begin{bmatrix} 0.9973\\ 0.9978 \end{bmatrix},\\
+  x_\lambda(b_2) = \frac{1}{0.04012101}\begin{bmatrix} 0.04002\\ 0.04004202 \end{bmatrix}
+  \approx \begin{bmatrix} 0.9975\\ 0.9980 \end{bmatrix}.
+\end{gather*}
+I found that both regularized solutions remained close to $(1,1)^{T}$ and differed very little from
+each other. The improvement in stability comes with a small bias of about $0.25\%$.
+I verified these values numerically using the code in Appendix~A. This small example helped me
+interpret the same noise-sensitivity problem in the image restorations of Chapter~2.
+\end{example}
+
+% ======================================================================
+% CHAPTER 2
+% ======================================================================
+\chapter{An Application of the Mathematical Method in Image Deblurring}
+
+\section{Literature Review: Introduction to the Problem}
+
+A photograph may appear blurred when the camera or subject moves during exposure. When a camera
+follows a moving subject, the subject may appear clear while the background looks blurred.
+Camera shake can also blur the entire image. These effects are examples of motion blur.
+
+A digital grayscale image is a matrix $X \in \R^{m\times n}$ whose entries are pixel intensities.
+Apart from motion blur, a lens that is out of focus produces defocus blur, and the atmosphere blurs
+images taken by ground-based telescopes. In addition, every sensor adds random noise.
+
+Image deblurring, or restoration, is the problem of recovering the sharp image $X$ from the
+degraded observation $B$. It is important in many fields:
+\begin{itemize}
+\item \textbf{Photography:} Recovering photos spoiled by camera shake and reading blurred text such
+  as number plates or documents.
+\item \textbf{Astronomy:} The first images from the Hubble Space Telescope were blurred by a flaw in
+  its main mirror, and computational deblurring was used to improve them before the optics were
+  corrected in 1993.
+\item \textbf{Medical imaging:} CT, MRI and microscopy images are limited by the resolution of the
+  instrument; restoration helps reveal fine structure for diagnosis.
+\end{itemize}
+
+The blur is described by a point spread function (PSF). The PSF is simply what a single bright
+dot looks like after blurring. With horizontal motion blur of length $L$, the dot is smeared into a
+short line of $L$ pixels, each with weight $1/L$. Every blurred pixel is therefore an average of its
+neighbours. Averaging is a linear operation, so the whole blur can be written as a matrix.
+
+\section{Where and Why the Method is Used}
+
+Using the linear blur model, I write the observation as
+\[
+  b = Ax_{\text{true}} + e,
+\]
+where $x_{\text{true}}$ denotes the sharp image, or one of its rows, $A$ comes from the PSF, and
+$e$ is noise. Noise can make the observation inconsistent with the model, so I sought the vector
+$x$ that best fits the data in the least-squares sense.
+
+The difficulty is that averaging strongly reduces rapidly changing, high-frequency patterns.
+This is reflected in the small singular values of the blur matrix, which make it ill-conditioned
+(Section~1.2.4). Ordinary least squares amplifies noise through division by these small values.
+I therefore used Tikhonov regularization (Section~1.2.5) to retain well-preserved image components
+while reducing the contribution of components dominated by noise.
+
+\section{Methodology: How is the Method Used in the Application?}
+
+\subsection{Blur model}
+
+I modelled a camera moving sideways at constant speed using \textbf{horizontal motion blur} of odd
+length $L$. I replaced each pixel by the average of the $L$ neighbouring pixels centred on it
+within the same row. For $x\in\R^n$, this gives the blurred row $Ax$, with
+\[
+  A_{ij} = \begin{cases} \dfrac{1}{L}, & |i - j| \le \dfrac{L-1}{2},\\[2mm] 0, & \text{otherwise},\end{cases}
+  \qquad i,j = 1,\dots,n.
+\]
+I assigned zero intensity to pixels outside the image, which is the \emph{zero boundary condition}.
+For $n = 6$ and $L = 3$, I obtained
+\[
+  A = \frac{1}{3}\begin{bmatrix}
+  1&1&0&0&0&0\\ 1&1&1&0&0&0\\ 0&1&1&1&0&0\\ 0&0&1&1&1&0\\ 0&0&0&1&1&1\\ 0&0&0&0&1&1
+  \end{bmatrix}.
+\]
+The resulting $A$ is symmetric, banded and Toeplitz. Since I applied the same blur to every row,
+I wrote the full-image model as
+\begin{equation}
+  B = XA^{T} + E,
+  \label{eq:model}
+\end{equation}
+where, for row $k$, the corresponding relation is $b_k = Ax_k + e_k$ and $x_k$ represents row $k$
+of $X$. With this formulation, I reduced a problem involving $mn$ pixels to $m$ independent
+least-squares problems of size $n$, all sharing the \emph{same} matrix $A$.
+
+\subsection{Restoration}
+
+For each row, I computed
+\[
+  x_k(\lambda) = \arg\min_x \norm{Ax - b_k}^2 + \lambda\norm{x}^2
+\]
+using the stacked QR algorithm from Section~1.2.6. I factored
+$M = \begin{bmatrix} A\\ \sqrt\lambda I\end{bmatrix}$ only \emph{once} for each $\lambda$,
+because all rows use the same $A$. I then applied $Q^{T}$ to the matrix of right-hand sides and
+solved the triangular systems together. As a baseline, I also computed the unregularized, or
+``naive'', least-squares solution with NumPy's \texttt{lstsq}.
+
+\subsection{Assumptions}
+I made the following assumptions in these experiments:
+\begin{enumerate}
+\item I used a spatially invariant horizontal blur with known length $L$.
+\item I added independent Gaussian noise with standard deviation $\sigma$.
+\item I set pixels beyond the image boundary to zero.
+\item I worked with grayscale intensities scaled to $[0,1]$.
+\end{enumerate}
+
+\subsection{Data and experimental procedure}
+
+I used four test images to compare the method on different types of detail:
+\begin{enumerate}
+\item \textbf{Text chart} ($240\times 360$ pixels): I generated this image with the code in
+  Appendix~A. It includes ``Linear Algebra'' in bold serif, ``LAA MAC F211'' in bold sans-serif,
+  the course name in italics, ``BITS PILANI ITS MAGIC'' in a typewriter font, and the labels
+  ``Shape 1--4''. I also included a filled square, a ring, a triangle and thin vertical bars.
+  I used $L = 15$ and $\sigma = 0.01$.
+\item \textbf{BITS Pilani logo} \cite{bitslogo} ($240\times 240$ pixels): I used its sharp edges
+  and small lettering to assess restoration, with $L = 15$ and $\sigma = 0.01$.
+\item \textbf{Portrait 1} ($440\times 240$ pixels): a colour portrait photograph converted to
+  grayscale, which provides natural image detail. I used $L = 11$ and $\sigma = 0.005$.
+\item \textbf{Portrait 2} ($240\times 240$ pixels): a second portrait photograph, with $L = 11$
+  and $\sigma = 0.005$.
+\end{enumerate}
+The noise is made with a random-number generator. A \emph{random seed} is the number the generator
+starts from, and the same seed always produces the same ``random'' noise. I fixed the seed at 742,
+the last digits of my ID, for two reasons:
+\begin{itemize}
+\item Every run adds exactly the same noise, so anyone can reproduce my tables and figures.
+\item Different methods and values of $\lambda$ are compared on the same noisy image. Any
+  difference in the results then comes from the method, not from a different noise sample.
+\end{itemize}
+For every image, I followed these steps:
+\begin{enumerate}
+\item I loaded the image, converted it to grayscale and resized it to width $n$, using $n = 360$
+  for the text chart and $n = 240$ for the remaining images.
+\item I constructed $A$ and created the blurred, noisy observation $B = XA^{T} + E$.
+\item I calculated the singular values and condition number of $A$.
+\item I computed the naive least-squares restoration and the Tikhonov restorations for
+  $\lambda \in \{10^{-4}, 10^{-3}, 10^{-2}, 10^{-1}\}$ and on a fine logarithmic grid of $37$ values
+  in $[10^{-6}, 1]$.
+\item I assessed reconstruction quality with the \emph{relative error} and
+  \emph{peak signal-to-noise ratio}:
+  \[
+    \text{err}(\hat X) = \frac{\norm{\hat X - X}_F}{\norm{X}_F}, \qquad
+    \text{PSNR}(\hat X) = 10\log_{10}\frac{1}{\frac{1}{mn}\norm{\hat X - X}_F^2}\ \text{dB},
+  \]
+  where $\norm{\cdot}_F$ denotes the Frobenius norm. A lower error and a higher PSNR indicate better restoration.
+\end{enumerate}
+I used Python 3 and NumPy for the calculations, Matplotlib for the figures, and Pillow to load
+the images. The full code is included in Appendix~A.
+
+\section[Numerical/Computational Demonstration and Results]{Numerical/Computational\\ Demonstration and Results}
+\label{sec:results}
+
+\subsection{Conditioning of the blur matrix}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\textwidth]{singular_values.png}
+  \caption{Blur-matrix singular values for my four test images, plotted on a logarithmic scale.
+  Both portrait cases have $n = 240$ and $L = 11$, so their points overlap.}
+  \label{fig:sv}
+\end{figure}
+
+Figure~\ref{fig:sv} shows singular values ranging from approximately $1$ down to values
+close to zero. For the text chart ($n=360$, $L=15$), I obtained
+$\sigma_{\min} = 1.8\times10^{-3}$ and $\kappa(A) = 5.7\times10^{2}$.
+For the logo ($n=240$, $L=15$), I obtained $\sigma_{\min} = 2.6\times10^{-3}$ and
+$\kappa(A) = 3.8\times10^{2}$. The portrait matrix ($n=240$, $L=11$) has
+$\sigma_{\min} = 1.3\times10^{-17}$ and $\kappa(A) \approx 7.6\times10^{16}$,
+so I treated it as numerically singular. The blur removes some row patterns that cannot be recovered
+from the observation alone. Across all cases, I found strong noise amplification in the naive
+solution along the singular vectors associated with the smallest singular values.
+
+\subsection{Restoration results}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\textwidth]{chart_comparison.png}
+  \caption{Text chart: (a) sharp input; (b) blurred, $L=15$, $\sigma=0.01$;
+  (c) naive least squares; (d) Tikhonov at the best tested $\lambda$.}
+  \label{fig:chart}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.8\textwidth]{logo_comparison.png}
+  \caption{BITS Pilani logo: (a) sharp input; (b) blurred, $L=15$, $\sigma=0.01$;
+  (c) naive least squares; (d) Tikhonov at the best tested $\lambda$.}
+  \label{fig:logo}
+\end{figure}
+
+The restorations of the two portrait photographs are not reproduced in this public copy of the
+report. Their numerical results are included in Table~\ref{tab:results}.
+
+\begin{table}[H]
+\centering
+\small
+\caption{My reconstruction results: relative error and PSNR for the blurred input, naive least
+squares and Tikhonov regularization at the best tested $\lambda$.}
+\label{tab:results}
+\begin{tabular}{lccccccc}
+\toprule
+ & \multicolumn{3}{c}{Relative error} & \multicolumn{3}{c}{PSNR (dB)} & \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Image & Blurred & Naive & Tikhonov & Blurred & Naive & Tikhonov & Best $\lambda$\\
+\midrule
+Text chart  & 0.2363 & 0.8496 & \textbf{0.1021} & 13.46 &  7.47 & \textbf{21.62} & $4.6\times10^{-3}$\\
+BITS logo   & 0.2245 & 0.8799 & \textbf{0.1202} & 15.71 &  8.42 & \textbf{21.39} & $6.8\times10^{-3}$\\
+Portrait 1  & 0.0920 & 0.2595 & \textbf{0.0450} & 22.24 & 15.11 & \textbf{29.10} & $6.8\times10^{-3}$\\
+Portrait 2  & 0.1177 & 0.2845 & \textbf{0.0552} & 20.96 & 15.65 & \textbf{28.22} & $6.8\times10^{-3}$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{My observations.}
+\begin{itemize}
+\item I found that naive least squares was \emph{worse than the blurred input} for every image.
+  For example, the text-chart error rose from about $0.24$ to $0.85$. In panel (c) of
+  Figures~\ref{fig:chart} and~\ref{fig:logo}, I observed the amplified noise predicted by
+  equation~\eqref{eq:svd-ls}. For the portraits, NumPy's \texttt{lstsq} already removes singular
+  values below its numerical cut-off; without that truncation, the instability would be greater.
+\item With a suitable $\lambda$, I obtained clearer restorations in all four cases. I could read
+  the four typefaces in the chart again, including the smaller ``BITS PILANI ITS MAGIC'' line.
+  I also saw sharper boundaries around the ring, triangle and thin bars. In the logo, the text
+  ``BIRLA INSTITUTE OF TECHNOLOGY \& SCIENCE, PILANI'' became readable. In the portraits, I
+  recovered fine facial and clothing detail.
+\item I obtained roughly half the relative error in each case. The PSNR gains were $8.2$\,dB
+  for the text chart, $5.7$\,dB for the logo, $6.9$\,dB for portrait 1 and $7.3$\,dB for portrait 2.
+\item I still noticed faint vertical ripples beside strong edges and near the left and right
+  borders. These are particularly visible inside the chart's dark square. I attributed them to
+  the components removed by regularization and to the zero boundary condition.
+\end{itemize}
+
+\subsection{The role of the regularization parameter}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{chart_lambda_effect.png}
+  \caption{My text-chart restorations using Tikhonov regularization at four values of $\lambda$.}
+  \label{fig:lambda}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{PSNR values (dB) I obtained with four fixed choices of $\lambda$.}
+\label{tab:lambda}
+\begin{tabular}{lcccc}
+\toprule
+Image & $\lambda = 10^{-4}$ & $\lambda = 10^{-3}$ & $\lambda = 10^{-2}$ & $\lambda = 10^{-1}$\\
+\midrule
+Text chart & 15.74 & 20.33 & 20.73 & 15.20\\
+BITS logo  & 14.56 & 19.18 & 21.11 & 16.66\\
+Portrait 1 & 21.78 & 26.61 & 28.81 & 20.29\\
+Portrait 2 & 22.29 & 26.72 & 27.79 & 20.24\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\textwidth]{error_vs_lambda.png}
+  \caption{Relative errors across my $\lambda$ grid. Dotted lines indicate the best tested values.}
+  \label{fig:errlambda}
+\end{figure}
+
+Figures~\ref{fig:lambda} and \ref{fig:errlambda}, together with Table~\ref{tab:lambda},
+illustrate the trade-off from Section~1.2.5. At $\lambda = 10^{-4}$, I saw graininess because
+the filter retained too many noisy components. At $\lambda = 10^{-1}$, I lost too much detail
+and the image remained blurred. For all four images, I obtained U-shaped error curves, with minima
+between approximately $4.6\times10^{-3}$ and $6.8\times10^{-3}$.
+
+\subsection{Effect of blur length and noise level}
+
+To test a wider range of conditions, I repeated the logo experiment for three blur lengths and
+four noise levels. In each case, I chose the best $\lambda$ from a grid of $25$ values.
+
+\begin{table}[H]
+\centering
+\caption{My logo parameter study: PSNR (dB) before restoration and after the best tested
+Tikhonov restoration.}
+\label{tab:scan}
+\begin{tabular}{cccccc}
+\toprule
+$L$ & Noise $\sigma$ & PSNR blurred & Best $\lambda$ & PSNR restored & Gain (dB)\\
+\midrule
+ 9 & 0.001 & 17.71 & $1.0\times10^{-4}$ & 33.05 & +15.34\\
+ 9 & 0.005 & 17.71 & $1.8\times10^{-3}$ & 25.79 & +8.08\\
+ 9 & 0.010 & 17.69 & $5.6\times10^{-3}$ & 23.18 & +5.49\\
+ 9 & 0.020 & 17.63 & $1.8\times10^{-2}$ & 21.02 & +3.39\\
+\midrule
+15 & 0.001 & 15.72 & $5.6\times10^{-5}$ & 29.72 & +14.00\\
+15 & 0.005 & 15.72 & $1.8\times10^{-3}$ & 23.54 & +7.82\\
+15 & 0.010 & 15.71 & $5.6\times10^{-3}$ & 21.42 & +5.72\\
+15 & 0.020 & 15.67 & $1.8\times10^{-2}$ & 19.55 & +3.88\\
+\midrule
+21 & 0.001 & 14.59 & $5.6\times10^{-5}$ & 28.50 & +13.91\\
+21 & 0.005 & 14.59 & $1.0\times10^{-3}$ & 22.08 & +7.49\\
+21 & 0.010 & 14.58 & $3.2\times10^{-3}$ & 19.91 & +5.33\\
+21 & 0.020 & 14.55 & $1.0\times10^{-2}$ & 18.34 & +3.79\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+I drew two main conclusions from Table~\ref{tab:scan}:
+\begin{enumerate}
+\item \textbf{I needed stronger regularization as noise increased.} For each $L$, the best
+  $\lambda$ rose by roughly a factor of $100$ as $\sigma$ increased from $0.001$ to $0.02$.
+  This follows the theoretical expectation that noisier data need stronger suppression.
+\item \textbf{I recovered less detail at higher noise levels.} The gain fell from about
+  $14$--$15$\,dB at $\sigma = 0.001$ to $3$--$4$\,dB at $\sigma = 0.02$.
+  More noise obscures the information associated with small singular values. I also obtained
+  lower PSNR for longer blurs, although restoration improved the image in every tested case.
+\end{enumerate}
+
+\section{Extensions}
+\label{sec:ext}
+
+The initial experiments used horizontal motion blur on grayscale images, with a blur known in
+advance. I extended the method to out-of-focus blur, which acts in two dimensions.
+For this experiment, I used a second solver
+(\texttt{restore.py} in Appendix~A) that works with singular value decompositions instead of the QR
+factorization. For horizontal motion blur, I checked that both solvers give the same restored image
+up to rounding errors (a maximum difference of about $5\times10^{-15}$).
+
+\subsection{Out-of-focus blur}
+
+When a lens is out of focus, every point of light spreads into a small disc in \emph{all}
+directions. I modelled this with a Gaussian point spread function: each pixel is replaced by a
+weighted average of its neighbours, with weights proportional to
+$\exp\!\big(-k^2/(2s^2)\big)$ for a pixel at distance $k$, truncated at $|k| \le 3s$. The parameter
+$s$ measures how strongly the image is out of focus. Because this weight factorizes into a
+vertical part and a horizontal part, the blur can be applied to the columns and to the rows
+separately:
+\begin{equation}
+  B = A_r\, X A_c^{T} + E,
+  \label{eq:sep}
+\end{equation}
+where $A_r \in \R^{m\times m}$ blurs each column and $A_c \in \R^{n\times n}$ blurs each row. Both are
+symmetric banded Toeplitz matrices, built in the same way as the motion-blur matrix but with
+Gaussian weights. Horizontal motion blur is the special case $A_r = I$.
+
+Written as one linear system, \eqref{eq:sep} is $\operatorname{vec}(B) = (A_c \otimes A_r)
+\operatorname{vec}(X) + \operatorname{vec}(E)$, where $\otimes$ is the Kronecker product. For the
+$240\times360$ text chart, this matrix would have $86\,400$ rows and columns, which is far too
+large to factorize directly. The structure of \eqref{eq:sep} avoids this.
+
+\paragraph{Solution with two small SVDs.} Let $A_r = U_r\Sigma_rV_r^{T}$ and
+$A_c = U_c\Sigma_cV_c^{T}$, with singular values $\sigma^{(r)}_i$ and $\sigma^{(c)}_j$. Define
+\[
+  Y = V_r^{T} X V_c, \qquad \hat B = U_r^{T} B\, U_c, \qquad s_{ij} = \sigma^{(r)}_i\sigma^{(c)}_j .
+\]
+Then $U_r^{T}(A_r X A_c^{T})U_c = \Sigma_r Y \Sigma_c$, whose $(i,j)$ entry is $s_{ij}Y_{ij}$.
+Multiplying by orthogonal matrices does not change the Frobenius norm, so the Tikhonov problem
+becomes
+\[
+  \norm{A_r X A_c^{T} - B}_F^2 + \lambda\norm{X}_F^2
+  = \sum_{i,j}\Big[\big(s_{ij}Y_{ij} - \hat B_{ij}\big)^2 + \lambda Y_{ij}^2\Big].
+\]
+This splits into independent one-dimensional problems, one for each entry. Setting the derivative of
+each term to zero gives
+\[
+  Y_{ij} = \frac{s_{ij}}{s_{ij}^2 + \lambda}\,\hat B_{ij},
+  \qquad X_\lambda = V_r\, Y\, V_c^{T}.
+\]
+These are exactly the filter factors of Section~1.2.5, and the numbers $s_{ij}$ are the singular
+values of the full matrix $A_c\otimes A_r$. Only two small SVDs are needed: one of size
+$m\times m$ and one of size $n\times n$. After that, every new value of $\lambda$ costs only a few
+matrix multiplications.
+
+\paragraph{Experiment.} I blurred the text chart and portrait 2 with $s = 2$ and added noise with
+$\sigma = 0.005$.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\textwidth]{ext_gauss_chart.png}
+  \caption{Out-of-focus blur ($s = 2$) on the text chart: (a) original, (b) blurred with noise,
+  (c) naive least-squares solution, (d) Tikhonov solution with the best $\lambda$.}
+  \label{fig:gauss}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Out-of-focus blur ($s = 2$, $\sigma = 0.005$).}
+\label{tab:gauss}
+\begin{tabular}{lcccccc}
+\toprule
+ & & \multicolumn{2}{c}{Relative error} & \multicolumn{2}{c}{PSNR (dB)} & \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Image & $\kappa$ & Blurred & Tikhonov & Blurred & Tikhonov & Best $\lambda$\\
+\midrule
+Text chart & $8.5\times10^{9}$  & 0.1692 & \textbf{0.1031} & 16.36 & \textbf{21.13} & $6.3\times10^{-4}$\\
+Portrait 2 & $2.8\times10^{10}$ & 0.0979 & \textbf{0.0457} & 22.56 & \textbf{29.52} & $2.5\times10^{-3}$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The two-dimensional blur is much more ill-conditioned than the motion blur
+(Table~\ref{tab:gauss}), because the smallest singular values of $A_r$ and $A_c$ are multiplied
+together. As a result, the naive solution had a relative error of about $3\times10^{5}$ and was pure
+noise (Figure~\ref{fig:gauss}(c)). The Tikhonov solution made all four typefaces readable again and
+sharpened the edges of the shapes. It improved the PSNR by $4.8$\,dB on the text chart and
+$7.0$\,dB on portrait 2.
+
+% ======================================================================
+% CHAPTER 3
+% ======================================================================
+\chapter{Conclusions and Future Work}
+
+\paragraph{Conclusions.}
+\begin{itemize}
+\item Least squares gives the best fit, but the SVD shows that small singular values amplify
+  noise. The blur matrix has very small singular values, which makes it ill-conditioned.
+\item Naive least squares made every test image worse than the blurred input.
+\item Tikhonov regularization, solved by QR on a stacked matrix, roughly halved the error and
+  gained $5.7$--$8.2$\,dB PSNR. The text became readable again.
+\item Noisier images needed a larger $\lambda$. The error against $\lambda$ was U-shaped.
+\item The same idea worked for out-of-focus blur, using two small SVDs.
+\end{itemize}
+
+\paragraph{Limitations.}
+\begin{itemize}
+\item The blur is assumed to be known.
+\item $\lambda$ was chosen by comparing with the sharp original, which is not available in practice.
+\item Faint ripples remain near strong edges.
+\end{itemize}
+
+\paragraph{Future work.}
+\begin{itemize}
+\item \textbf{Colour images:} restore each red, green and blue channel separately with the same
+  blur matrix.
+\item \textbf{Blind restoration:} estimate the blur from the blurred image itself, using the
+  cepstrum method of Cannon \cite{cannon} or the re-blur ratio of Zhuo and Sim \cite{zhuo}, and
+  choose $\lambda$ without the original by generalized cross-validation \cite{gcv}.
+\item Test the method on photographs that were really blurred by camera shake.
+\end{itemize}
+
+% ======================================================================
+% GENERATIVE AI DECLARATION
+% ======================================================================
+\chapter*{Generative AI Usage Declaration}
+\addcontentsline{toc}{chapter}{Generative AI Usage Declaration}
+
+\begin{itemize}
+\item \textbf{Tool used:} Claude (Anthropic).
+\item \textbf{Understanding the topic:} I developed my understanding of least squares, noise,
+  blur and the deblurring application myself, from the lecture notes, slides and references.
+  No AI was used for this.
+\item \textbf{Derivations and proofs:} I wrote all derivations and worked examples by hand.
+  I used AI only to check whether my proofs were correct.
+\item \textbf{Code:} I wrote the first version of each program myself. I then used Claude to help
+  correct and test the code and to fix bugs.
+\item \textbf{Graphs and tables:} I used Claude to help draw the graphs and to build the result
+  tables from the output of my code.
+\item \textbf{Writing:} I wrote the content of the report. Claude helped draft and reword some
+  sections, and fix grammar and formatting. I reviewed and edited all of this text.
+\end{itemize}
+
+\noindent\textbf{Statement:} I reviewed and edited the AI-assisted material and take full
+responsibility for the content of this report.
+
+% ======================================================================
+% BIBLIOGRAPHY
+% ======================================================================
+\begin{thebibliography}{99}
+\addcontentsline{toc}{chapter}{Bibliography}
+
+\bibitem{legendre} A.-M. Legendre, \emph{Nouvelles m\'ethodes pour la d\'etermination des orbites des
+  com\`etes}, Firmin Didot, Paris, 1805.
+\bibitem{gauss} C. F. Gauss, \emph{Theoria Motus Corporum Coelestium in Sectionibus Conicis Solem
+  Ambientium}, Perthes and Besser, Hamburg, 1809.
+\bibitem{strang} G. Strang, \emph{Introduction to Linear Algebra}, 5th ed., Wellesley-Cambridge
+  Press, 2016.
+\bibitem{lay} D. C. Lay, S. R. Lay, J. J. McDonald, \emph{Linear Algebra and Its Applications},
+  5th ed., Pearson, 2016.
+\bibitem{golub} G. H. Golub, C. F. Van Loan, \emph{Matrix Computations}, 4th ed., Johns Hopkins
+  University Press, 2013.
+\bibitem{trefethen} L. N. Trefethen, D. Bau III, \emph{Numerical Linear Algebra}, SIAM, 1997.
+\bibitem{bjorck} \AA. Bj\"orck, \emph{Numerical Methods for Least Squares Problems}, SIAM, 1996.
+\bibitem{tikhonov} A. N. Tikhonov, ``Solution of incorrectly formulated problems and the
+  regularization method,'' \emph{Soviet Mathematics Doklady}, vol. 4, pp. 1035--1038, 1963.
+\bibitem{hansen98} P. C. Hansen, \emph{Rank-Deficient and Discrete Ill-Posed Problems: Numerical
+  Aspects of Linear Inversion}, SIAM, 1998.
+\bibitem{hansen} P. C. Hansen, J. G. Nagy, D. P. O'Leary, \emph{Deblurring Images: Matrices, Spectra,
+  and Filtering}, SIAM, 2006.
+\bibitem{gonzalez} R. C. Gonzalez, R. E. Woods, \emph{Digital Image Processing}, 4th ed., Pearson,
+  2018.
+\bibitem{numpy} C. R. Harris et al., ``Array programming with NumPy,'' \emph{Nature}, vol. 585,
+  pp. 357--362, 2020.
+\bibitem{matplotlib} J. D. Hunter, ``Matplotlib: A 2D graphics environment,'' \emph{Computing in
+  Science \& Engineering}, vol. 9, no. 3, pp. 90--95, 2007.
+\bibitem{pillow} Pillow (Python Imaging Library fork), documentation,
+  \url{https://pillow.readthedocs.io}.
+\bibitem{bitslogo} Logo of the Birla Institute of Technology \& Science, Pilani, used for academic
+  illustration only.
+\bibitem{course} V. Mehandiratta, Handwritten lecture notes and slides, MAC F211: Linear Algebra
+  and Its Applications, BITS Pilani, K K Birla Goa Campus, 2026-27.
+
+\bibitem{cannon} M. Cannon, ``Blind deconvolution of spatially invariant image blurs with phase,''
+  \emph{IEEE Transactions on Acoustics, Speech, and Signal Processing}, vol. 24, no. 1, pp. 58--63, 1976.
+\bibitem{zhuo} S. Zhuo, T. Sim, ``Defocus map estimation from a single image,'' \emph{Pattern
+  Recognition}, vol. 44, no. 9, pp. 1852--1858, 2011.
+\bibitem{gcv} G. H. Golub, M. Heath, G. Wahba, ``Generalized cross-validation as a method for
+  choosing a good ridge parameter,'' \emph{Technometrics}, vol. 21, no. 2, pp. 215--223, 1979.
+
+\end{thebibliography}
+
+% ======================================================================
+% APPENDIX
+% ======================================================================
+\appendix
+\singlespacing
+\chapter{Programming Code}
+
+I used Python 3 with NumPy, Matplotlib and Pillow for the implementation below.
+
+\section{\texttt{deblur.py}: blur model and least-squares solvers}
+I used this module to construct the motion-blur matrix $A$, generate blurred images and compute
+both naive and regularized least-squares solutions. For Tikhonov regularization, I used the QR
+factorization of the stacked matrix
+$\begin{bmatrix} A\\ \sqrt\lambda I\end{bmatrix}$.
+\lstinputlisting{code/deblur.py}
+
+\section{\texttt{report\_experiments.py}: experiments, tables and figures}
+I used this script to run the four-image experiments in Section~\ref{sec:results}, carry out the
+parameter study in Table~\ref{tab:scan}, verify Example~\ref{ex:illcond} numerically and save the figures.
+\lstinputlisting{code/report_experiments.py}
+
+\section{\texttt{restore.py}: two-dimensional restoration}
+I used this module for the extension in Section~\ref{sec:ext}. It builds Gaussian blur matrices
+for rows and columns and computes the SVD-based Tikhonov solution.
+\lstinputlisting{code/restore.py}
+
+\section{\texttt{report\_extensions.py}: extension experiment}
+I used this script to run the out-of-focus experiment of Section~\ref{sec:ext} and save its figures.
+\lstinputlisting{code/report_extensions.py}
+
+\end{document}

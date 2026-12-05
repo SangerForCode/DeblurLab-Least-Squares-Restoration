@@ -1,0 +1,33 @@
+
+=== E1: Gaussian (out-of-focus) blur, sigma = 2, noise = 0.005 ===
+chart                        cond=8.46e+09  best lambda=6.31e-04
+   blurred    rel.err=0.1692  PSNR=16.36
+   naive      rel.err=300856.1991  PSNR=3.26
+   tikhonov   rel.err=0.1031  PSNR=21.13
+   A_r: (240, 240), sigma 1.000..5.98e-06;  A_c: (360, 360), sigma 1.000..1.98e-05
+portrait2                    cond=2.79e+10  best lambda=2.51e-03
+   blurred    rel.err=0.0979  PSNR=22.56
+   naive      rel.err=878923.4840  PSNR=3.64
+   tikhonov   rel.err=0.0457  PSNR=29.52
+
+=== E2: colour images, horizontal motion blur L = 11, noise = 0.005 ===
+portrait1 (colour)           cond=1.76e+16  best lambda=6.31e-03
+   blurred    rel.err=0.0966  PSNR=21.87
+   naive      rel.err=6985804615067.1846  PSNR=8.56
+   tikhonov   rel.err=0.0467  PSNR=28.86
+portrait2 (colour)           cond=1.76e+16  best lambda=6.31e-03
+   blurred    rel.err=0.1189  PSNR=20.86
+   naive      rel.err=7853317718407.9180  PSNR=8.42
+   tikhonov   rel.err=0.0561  PSNR=28.11
+
+=== E3: blind restoration (blur unknown to the algorithm) ===
+portrait2   true: Horizontal motion, 13  ->  estimated: Gaussian (out of focus), 2.31
+       evidence: h=(13, 15.6)  v=(6, 8.5)  sigma=2.31
+       lambda used=1.00e-02 (GCV 1.00e-07)  PSNR 22.57 -> 21.56  rel.err 0.0977 -> 0.1143
+       direction given -> estimated size 13, PSNR 22.57 -> 27.48  rel.err -> 0.0599
+portrait1   true: Gaussian (out of focus), 1.5  ->  estimated: Gaussian (out of focus), 1.69
+       evidence: h=(4, 7.1)  v=(5, 6.2)  sigma=1.69
+       lambda used=1.00e-02 (GCV 1.00e-07)  PSNR 28.83 -> 30.98  rel.err 0.0433 -> 0.0344
+chart  true: Vertical motion, 9  ->  estimated: Vertical motion, 9
+       evidence: h=(5, 12.3)  v=(9, 32.2)  sigma=0.68
+       lambda used=2.25e-02 (GCV 5.62e-03)  PSNR 18.41 -> 22.57  rel.err 0.1336 -> 0.0841
